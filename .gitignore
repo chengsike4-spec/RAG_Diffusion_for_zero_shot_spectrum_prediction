@@ -1,0 +1,59 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+.python-version
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Build / test artifacts
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# IDE / OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local logs and temp files
+*.log
+*.tmp
+*.temp
+
+# Large model checkpoints / weights
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.onnx
+*.npz
+*.npy
+*.h5
+*.hdf5
+
+# Experiment outputs
+outputs/
+figures/
+
+# Downloaded / cached TSFM weights
+chronos-t5-small/
+
+# Local datasets
+merged_power_data_sub6GHz_avg_per_minute.csv
+*.parquet
+*.feather
+
+# Optional notebook checkpoints
+.ipynb_checkpoints/

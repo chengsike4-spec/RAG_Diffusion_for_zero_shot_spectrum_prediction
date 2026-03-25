@@ -1,0 +1,475 @@
+{
+  "meta": {
+    "title": "Base Predictor + Residual Diffusion Architecture",
+    "generated_from": "current repository code",
+    "status": "pre-svg confirmation draft"
+  },
+  "files_analyzed": [
+    "train.py",
+    "evaluate.py",
+    "infer.py",
+    "data/preprocessing.py",
+    "data/dataset.py",
+    "data/normalizer.py",
+    "engine/factory.py",
+    "engine/trainer.py",
+    "engine/evaluator.py",
+    "engine/losses.py",
+    "models/system.py",
+    "models/tsfm_encoder.py",
+    "models/heads.py",
+    "models/memory_bank.py",
+    "models/base_predictor.py",
+    "models/fusion.py",
+    "models/denoiser.py",
+    "models/diffusion.py",
+    "models/domain_adv.py",
+    "configs/default.yaml"
+  ],
+  "data_protocol": {
+    "csv_shape_semantics": {
+      "rows": "time steps",
+      "columns_per_location": 250,
+      "locations": {
+        "loc0": [
+          0,
+          250
+        ],
+        "loc1": [
+          250,
+          500
+        ],
+        "loc2": [
+          500,
+          750
+        ]
+      }
+    },
+    "default_config": {
+      "source_locs": [
+        0,
+        2
+      ],
+      "target_loc": 1,
+      "history": 50,
+      "horizon": 10,
+      "train_stride": 1,
+      "eval_stride": 10,
+      "use_source_val": true,
+      "source_val_ratio": 0.1
+    },
+    "splits": {
+      "source_train": "source locations only",
+      "source_val": "tail subset of source locations only",
+      "target_test": "target location only",
+      "source_memory": "identical to source_train loader"
+    },
+    "normalization": {
+      "type": "per-location normalizer",
+      "fit_scope": "full raw series for each location",
+      "metric_scale": "inverse transformed original scale"
+    }
+  },
+  "tensor_shapes": {
+    "x_his": [
+      "B",
+      50,
+      250
+    ],
+    "y_fut": [
+      "B",
+      10,
+      250
+    ],
+    "hidden_tokens": [
+      "B",
+      50,
+      "D_tsfm"
+    ],
+    "pooled_embedding": [
+      "B",
+      "D_tsfm"
+    ],
+    "z_inv": [
+      "B",
+      256
+    ],
+    "z_dom": [
+      "B",
+      256
+    ],
+    "retrieved_full": [
+      "B",
+      "K",
+      10,
+      250
+    ],
+    "retrieved_proto": [
+      "B",
+      "K",
+      10,
+      250
+    ],
+    "r_full": [
+      "B",
+      10,
+      250
+    ],
+    "r_proto": [
+      "B",
+      10,
+      250
+    ],
+    "y_base": [
+      "B",
+      10,
+      250
+    ],
+    "residual_target": [
+      "B",
+      10,
+      250
+    ],
+    "noisy_residual": [
+      "B",
+      10,
+      250
+    ],
+    "pred_noise": [
+      "B",
+      10,
+      250
+    ],
+    "delta_hat": [
+      "B",
+      10,
+      250
+    ],
+    "y_final": [
+      "B",
+      10,
+      250
+    ],
+    "domain_logits_default": [
+      "B",
+      2
+    ]
+  },
+  "runtime_modules": [
+    {
+      "id": "input_windows",
+      "label": "Input windows",
+      "type": "data",
+      "shape": "(B, 50, 250) / (B, 10, 250)",
+      "description": "History and future windows from SpectrumWindowDataset.",
+      "code_refs": [
+        "data/dataset.py:17-35"
+      ]
+    },
+    {
+      "id": "tsfm_encoder",
+      "label": "TSFM encoder",
+      "type": "module",
+      "shape": "(B,50,250)->(B,50,D_tsfm),(B,D_tsfm)",
+      "description": "Chronos/HF wrapper or fallback transformer with trainable input adapter.",
+      "code_refs": [
+        "models/tsfm_encoder.py:74-229"
+      ]
+    },
+    {
+      "id": "invariant_head",
+      "label": "Invariant head",
+      "type": "module",
+      "shape": "(B,D_tsfm)->(B,256)",
+      "description": "MLP head producing z_inv for retrieval and adversarial loss.",
+      "code_refs": [
+        "models/heads.py:4-19",
+        "models/system.py:27-37"
+      ]
+    },
+    {
+      "id": "domain_head",
+      "label": "Domain head",
+      "type": "module",
+      "shape": "(B,D_tsfm)->(B,256)",
+      "description": "MLP head producing z_dom for base and diffusion conditioning.",
+      "code_refs": [
+        "models/heads.py:4-23",
+        "models/system.py:27-37"
+      ]
+    },
+    {
+      "id": "source_memory_bank",
+      "label": "Source-only memory bank",
+      "type": "memory",
+      "shape": "stores source_train entries",
+      "description": "Stores futures, smoothed prototypes, and normalized retrieval embeddings.",
+      "code_refs": [
+        "models/memory_bank.py:32-102",
+        "engine/evaluator.py:29-75"
+      ]
+    },
+    {
+      "id": "retrieval_query",
+      "label": "z_inv query",
+      "type": "operation",
+      "shape": "(B,256)->top-k",
+      "description": "Cosine-style normalized similarity search with optional self-mask and time filter.",
+      "code_refs": [
+        "models/system.py:39-46",
+        "models/memory_bank.py:63-102"
+      ]
+    },
+    {
+      "id": "retrieval_outputs",
+      "label": "Retrieved priors",
+      "type": "tensor",
+      "shape": "r_full/r_proto: (B,10,250)",
+      "description": "Weighted averages of retrieved futures and smoothed prototypes.",
+      "code_refs": [
+        "models/memory_bank.py:89-102"
+      ]
+    },
+    {
+      "id": "base_predictor",
+      "label": "Deterministic base predictor",
+      "type": "module",
+      "shape": "-> y_base (B,10,250)",
+      "description": "Mixes r_proto, trend_prior, r_full, TSFM context, and z_dom to predict a smooth base future.",
+      "code_refs": [
+        "models/base_predictor.py:21-95"
+      ]
+    },
+    {
+      "id": "residual_diffusion",
+      "label": "Residual diffusion refiner",
+      "type": "module",
+      "shape": "delta_hat: (B,10,250)",
+      "description": "Predicts only the residual correction over y_base.",
+      "code_refs": [
+        "models/diffusion.py:14-105",
+        "models/denoiser.py:22-53",
+        "models/fusion.py:50-80"
+      ]
+    },
+    {
+      "id": "final_sum",
+      "label": "Final output",
+      "type": "operation",
+      "shape": "y_final = y_base + delta_hat",
+      "description": "Final prediction path used in diffusion-enabled inference.",
+      "code_refs": [
+        "models/system.py:64-81"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "input_windows",
+      "to": "tsfm_encoder",
+      "label": "x_his"
+    },
+    {
+      "from": "tsfm_encoder",
+      "to": "invariant_head",
+      "label": "pooled_embedding"
+    },
+    {
+      "from": "tsfm_encoder",
+      "to": "domain_head",
+      "label": "pooled_embedding"
+    },
+    {
+      "from": "invariant_head",
+      "to": "retrieval_query",
+      "label": "z_inv"
+    },
+    {
+      "from": "source_memory_bank",
+      "to": "retrieval_query",
+      "label": "source keys/values"
+    },
+    {
+      "from": "retrieval_query",
+      "to": "retrieval_outputs",
+      "label": "top-k aggregation"
+    },
+    {
+      "from": "input_windows",
+      "to": "base_predictor",
+      "label": "x_his"
+    },
+    {
+      "from": "tsfm_encoder",
+      "to": "base_predictor",
+      "label": "hidden_tokens + pooled_embedding"
+    },
+    {
+      "from": "domain_head",
+      "to": "base_predictor",
+      "label": "z_dom"
+    },
+    {
+      "from": "retrieval_outputs",
+      "to": "base_predictor",
+      "label": "r_proto + r_full"
+    },
+    {
+      "from": "base_predictor",
+      "to": "residual_diffusion",
+      "label": "y_base"
+    },
+    {
+      "from": "invariant_head",
+      "to": "residual_diffusion",
+      "label": "z_inv"
+    },
+    {
+      "from": "domain_head",
+      "to": "residual_diffusion",
+      "label": "z_dom"
+    },
+    {
+      "from": "retrieval_outputs",
+      "to": "residual_diffusion",
+      "label": "r_proto + r_full"
+    },
+    {
+      "from": "base_predictor",
+      "to": "final_sum",
+      "label": "y_base"
+    },
+    {
+      "from": "residual_diffusion",
+      "to": "final_sum",
+      "label": "delta_hat"
+    }
+  ],
+  "training_only_losses": [
+    {
+      "id": "L_base",
+      "formula": "L1(y_base, y_true) + 0.5 * MSE(y_base, y_true)",
+      "applies_in_phase": [
+        "base",
+        "diff"
+      ],
+      "targets": [
+        "base_predictor path"
+      ],
+      "code_refs": [
+        "engine/losses.py:5-8",
+        "engine/trainer.py:71-78"
+      ]
+    },
+    {
+      "id": "L_smooth",
+      "formula": "time-diff consistency + 0.5 * freq-diff consistency on y_base",
+      "applies_in_phase": [
+        "base",
+        "diff"
+      ],
+      "targets": [
+        "base_predictor path"
+      ],
+      "code_refs": [
+        "engine/losses.py:11-21",
+        "engine/trainer.py:72-78"
+      ]
+    },
+    {
+      "id": "L_adv",
+      "formula": "CE(DomainClassifier(GRL(z_inv)), domain_label)",
+      "applies_in_phase": [
+        "base",
+        "diff"
+      ],
+      "targets": [
+        "z_inv"
+      ],
+      "code_refs": [
+        "models/domain_adv.py:6-32",
+        "engine/trainer.py:73-78"
+      ]
+    },
+    {
+      "id": "L_diff",
+      "formula": "MSE(pred_noise, noise) on residual diffusion",
+      "applies_in_phase": [
+        "diff"
+      ],
+      "targets": [
+        "residual_diffusion"
+      ],
+      "code_refs": [
+        "models/diffusion.py:75-88",
+        "engine/trainer.py:78-87"
+      ]
+    }
+  ],
+  "training_phases": {
+    "base_phase": {
+      "use_diffusion": false,
+      "optimizer": "base_optimizer",
+      "optimizer_modules": [
+        "encoder",
+        "invariant_head",
+        "domain_head",
+        "base_predictor",
+        "domain_classifier"
+      ],
+      "checkpoint_metric": "source validation stitched final RMSE",
+      "code_refs": [
+        "models/system.py:97-104",
+        "engine/factory.py:109-114",
+        "engine/trainer.py:29-34"
+      ]
+    },
+    "diff_phase": {
+      "use_diffusion": true,
+      "optimizer": "diffusion_optimizer",
+      "optimizer_modules": [
+        "encoder",
+        "invariant_head",
+        "domain_head",
+        "diffusion_refiner",
+        "domain_classifier"
+      ],
+      "base_predictor_in_forward": true,
+      "base_predictor_in_optimizer": false,
+      "code_refs": [
+        "models/system.py:106-113",
+        "engine/factory.py:115-121",
+        "engine/trainer.py:77-87"
+      ]
+    }
+  },
+  "query_contexts": {
+    "source_train_query": {
+      "query_split": "source_train",
+      "memory_split": "source_train",
+      "self_mask": true,
+      "code_refs": [
+        "engine/trainer.py:54-67",
+        "models/memory_bank.py:74-77"
+      ]
+    },
+    "target_time_query": {
+      "query_split": "target_test",
+      "memory_split": "source_train",
+      "self_mask": false,
+      "code_refs": [
+        "engine/evaluator.py:87-98",
+        "engine/evaluator.py:186-199"
+      ]
+    }
+  },
+  "notes_for_svg": [
+    "Use D_tsfm instead of a fixed encoder hidden size because it depends on the loaded TSFM path.",
+    "Mark the memory bank explicitly as source-only and sourced from source_train, not source_val or target_test.",
+    "Separate training-only losses from the inference path with dashed connectors or a side supervision panel.",
+    "Show two query contexts: source-train query and target-time query, both hitting the same source-only memory bank.",
+    "Mention that diffusion predicts residuals only, while the base predictor outputs the main future trajectory.",
+    "Add a small note that the code supports a fallback encoder path if TSFM loading fails.",
+    "Optionally annotate that diffusion-phase optimization excludes base_predictor parameters even though y_base is still recomputed."
+  ]
+}
